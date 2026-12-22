@@ -40,6 +40,7 @@ profile ha_alloy flags=(attach_disconnected,mediate_deleted) {
   /etc/** r,
   /usr/** r,
   /dev/tty rw,
+  @{PROC}/ r,
   @{PROC}/** r,
 
   # Options (read) and Alloy's storage (ownership fixed at start).
@@ -83,9 +84,12 @@ profile ha_alloy flags=(attach_disconnected,mediate_deleted) {
     /tmp/ r,
     /tmp/ha-alloy/** r,
 
-    # Write-ahead log and journal position.
+    # Write-ahead log, journal position and temporary files (TMPDIR).
     /data/alloy/ rw,
     /data/alloy/** rwk,
+
+    # Hardware identifiers are not needed; deny quietly.
+    deny /sys/devices/virtual/dmi/id/** r,
 
     # The app options hold the client key; Alloy reads its own copy instead.
     deny /data/options.json rw,

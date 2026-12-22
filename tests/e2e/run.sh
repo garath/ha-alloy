@@ -175,8 +175,15 @@ check "app reports Rufus reachable" grep -q "Rufus is reachable at rufus:9274" <
 check "app prints its heartbeat" grep -q "homelab log pipeline heartbeat" <<<"${app_logs}"
 check "app logs contain no certificate or key material" \
     bash -c '! grep -Eq "PRIVATE KEY|BEGIN CERTIFICATE|$1" <<<"$2"' _ "$(sed -n 2p "${work}/certs/client.key")" "${app_logs}"
-check "journal position stored under /data/alloy" \
-    docker run --rm -v "${work}:/w" --entrypoint bash "${image}" -c 'compgen -G "/w/data/alloy/loki.source.journal.host/*" >/dev/null'
+position_saved() { # Alloy saves the journal cursor (s=...) every few seconds.
+    local _
+    for _ in $(seq 1 15); do
+        docker run --rm -v "${work}:/w" --entrypoint grep "${image}" -rqs "s=" /w/data/alloy/loki.source.journal.host && return 0
+        sleep 2
+    done
+    return 1
+}
+check "journal cursor saved under /data/alloy" position_saved
 
 # Inspect the Alloy process with bash built-ins only (the AppArmor profile
 # allows no other tools to docker exec).

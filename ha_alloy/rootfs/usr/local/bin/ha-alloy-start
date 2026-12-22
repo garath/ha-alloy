@@ -203,7 +203,7 @@ if [[ ${metrics_enabled} == true ]]; then
     install -m 0640 -o root -g "${ALLOY_USER}" "${CONFIG_SOURCE}/metrics.alloy" "${CONFIG_DIR}/metrics.alloy"
 fi
 
-install -d -m 0700 -o "${ALLOY_USER}" -g "${ALLOY_USER}" "${STORAGE_DIR}"
+install -d -m 0700 -o "${ALLOY_USER}" -g "${ALLOY_USER}" "${STORAGE_DIR}" "${STORAGE_DIR}/tmp"
 chown -R "${ALLOY_USER}:${ALLOY_USER}" "${STORAGE_DIR}"
 
 export HA_ALLOY_HOST="${host}"
@@ -215,6 +215,9 @@ export HA_ALLOY_JOURNAL_MAX_PRIORITY="${journal_max_priority}"
 export HA_ALLOY_SCRAPE_INTERVAL="${scrape_interval}"
 export HA_ALLOY_CONTAINER_NAME="${container_name}"
 export HA_ALLOY_LOG_LEVEL="${log_level}"
+# Alloy writes its journal position through a temporary file that it renames;
+# keep that on the same file system as the position file.
+export TMPDIR="${STORAGE_DIR}/tmp"
 
 # Drop to the alloy user: only the journal's group as a supplementary group,
 # an empty capability bounding set, and no_new_privs.
