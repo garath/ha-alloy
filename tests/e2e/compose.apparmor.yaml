@@ -3,4 +3,5 @@
 services:
   app:
     security_opt:
+      - seccomp=unconfined
       - apparmor=ha_alloy

@@ -223,8 +223,17 @@ unprivileged() {
         --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs -- "$@"
 }
 
+# Run Alloy the same way, under its AppArmor child profile. no_new_privs
+# forbids AppArmor profile changes, so it is set by enter-alloy (a copy of
+# setpriv) only after exec'ing it has moved the process into the profile.
+alloy_command=(
+    setpriv --reuid="${ALLOY_USER}" --regid="${ALLOY_USER}" --groups="${journal_gid}"
+    --inh-caps=-all --ambient-caps=-all --bounding-set=-all --
+    /usr/local/libexec/ha-alloy/enter-alloy --no-new-privs -- /usr/bin/alloy
+)
+
 if [[ ${HA_ALLOY_MODE:-run} == check ]]; then
-    unprivileged /usr/bin/alloy validate "${CONFIG_DIR}"
+    "${alloy_command[@]}" validate "${CONFIG_DIR}"
     log "Configuration is valid (metrics_enabled=${metrics_enabled})."
     exit 0
 fi
@@ -252,9 +261,7 @@ else
     log "Home Assistant metrics are disabled."
 fi
 
-exec setpriv --reuid="${ALLOY_USER}" --regid="${ALLOY_USER}" --groups="${journal_gid}" \
-    --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs -- \
-    /usr/bin/alloy run \
+exec "${alloy_command[@]}" run \
     --server.http.listen-addr=127.0.0.1:12345 \
     --storage.path="${STORAGE_DIR}" \
     --disable-reporting \

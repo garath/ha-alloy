@@ -11,6 +11,7 @@ profile ha_alloy flags=(attach_disconnected,mediate_deleted) {
   capability chown,
   capability dac_override,
   capability fowner,
+  capability fsetid,
   capability setgid,
   capability setpcap,
   capability setuid,
@@ -30,9 +31,12 @@ profile ha_alloy flags=(attach_disconnected,mediate_deleted) {
   /usr/bin/bash rix,
   /usr/bin/{awk,mawk,chmod,chown,cut,find,install,jq,openssl,rm,sed,setpriv,sleep,timeout} rix,
 
-  # Alloy runs in its own, stricter profile.
-  /usr/bin/alloy cx -> alloy,
+  # Alloy runs in its own, stricter profile. The only way in is enter-alloy,
+  # a copy of setpriv that sets no_new_privs once inside (no_new_privs
+  # forbids profile changes, so it cannot be set before this exec).
+  /usr/local/libexec/ha-alloy/enter-alloy cx -> alloy,
 
+  / r,
   /etc/** r,
   /usr/** r,
   /dev/tty rw,
@@ -65,7 +69,8 @@ profile ha_alloy flags=(attach_disconnected,mediate_deleted) {
     network inet6 dgram,
     network netlink raw,
 
-    /usr/bin/alloy rm,
+    /usr/local/libexec/ha-alloy/enter-alloy rm,
+    /usr/bin/alloy rix,
     /etc/** r,
     /usr/share/** r,
     @{PROC}/** r,

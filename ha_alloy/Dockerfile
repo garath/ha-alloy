@@ -16,8 +16,12 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY rootfs /
+# A dedicated copy of setpriv is the only way into Alloy's AppArmor child
+# profile: entering it sets no_new_privs, which forbids profile changes, so
+# the change must happen first (see ha-alloy-start and apparmor.txt).
 RUN chmod 0755 /usr/local/bin/ha-alloy-start \
-    && chmod 0644 /etc/ha-alloy/*.alloy
+    && chmod 0644 /etc/ha-alloy/*.alloy \
+    && install -D -m 0755 /usr/bin/setpriv /usr/local/libexec/ha-alloy/enter-alloy
 
 LABEL \
     io.hass.type="app" \

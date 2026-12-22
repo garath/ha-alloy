@@ -10,17 +10,16 @@ arch:
   - amd64
 image: ghcr.io/garath/ha-alloy
 startup: services
-boot: auto
 # Alloy flushes its write-ahead log and journal position on shutdown.
 timeout: 30
 
 # Least privilege: read the host journal, read Home Assistant metrics through
 # the Supervisor's Core proxy, and keep TLS material in memory (/tmp is tmpfs).
 # No ports, no host network, no Supervisor API role, no extra capabilities.
+# AppArmor is on by default; apparmor.txt is the app's profile.
 journald: true
 homeassistant_api: true
 tmpfs: true
-apparmor: true
 
 # The write-ahead log and journal position can be rebuilt; leave them out of
 # backups.

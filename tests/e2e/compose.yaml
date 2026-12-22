@@ -40,12 +40,15 @@ services:
     volumes:
       - ./fake_supervisor.py:/fake_supervisor.py:ro
 
-  # The app, as the Supervisor runs it: Docker's init, /tmp on tmpfs, /data,
-  # the journal read-only, SUPERVISOR_TOKEN, and no published ports.
+  # The app, as the Supervisor runs it: Docker's init, seccomp off, /tmp on
+  # tmpfs, /data, the journal read-only, SUPERVISOR_TOKEN, and no published
+  # ports.
   app:
     image: ${HA_ALLOY_IMAGE:-ha-alloy:test}
     init: true
     hostname: e2e-ha-alloy
+    security_opt:
+      - seccomp=unconfined
     environment:
       SUPERVISOR_TOKEN: e2e-supervisor-token
     tmpfs:
