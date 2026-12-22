@@ -1,0 +1,56 @@
+# End-to-end test environment. Started by tests/e2e/run.sh, which sets
+# E2E_WORK (certificates, options, journal) and HA_ALLOY_IMAGE.
+name: ha-alloy-e2e
+
+services:
+  loki:
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
+    command: ["-config.file=/etc/loki/local-config.yaml"]
+    ports:
+      - "127.0.0.1:3100:3100"
+
+  prometheus:
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.enable-remote-write-receiver
+    ports:
+      - "127.0.0.1:9090:9090"
+
+  # Rufus's receivers, with the throwaway CA and a server certificate for
+  # monitoring.rufus.internal. The app reaches it by the name "rufus", so a
+  # successful connection also proves it verifies server_name, not the address.
+  rufus:
+    image: grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
+    command:
+      - run
+      - --server.http.listen-addr=127.0.0.1:12345
+      - --storage.path=/tmp/alloy
+      - /etc/rufus/rufus.alloy
+    volumes:
+      - ./rufus.alloy:/etc/rufus/rufus.alloy:ro
+      - ${E2E_WORK}/certs:/certs:ro
+    depends_on: [loki, prometheus]
+
+  supervisor:
+    image: python:3.14-alpine@sha256:9d944bbbe74e157fd2489f44c5217fdf29c5edde90a11f1a99626570ae0ce193
+    command: ["python3", "/fake_supervisor.py"]
+    environment:
+      SUPERVISOR_TOKEN: e2e-supervisor-token
+    volumes:
+      - ./fake_supervisor.py:/fake_supervisor.py:ro
+
+  # The app, as the Supervisor runs it: Docker's init, /tmp on tmpfs, /data,
+  # the journal read-only, SUPERVISOR_TOKEN, and no published ports.
+  app:
+    image: ${HA_ALLOY_IMAGE:-ha-alloy:test}
+    init: true
+    hostname: e2e-ha-alloy
+    environment:
+      SUPERVISOR_TOKEN: e2e-supervisor-token
+    tmpfs:
+      - /tmp
+    volumes:
+      - ${E2E_WORK}/data:/data
+      - ${E2E_WORK}/journal:/var/log/journal:ro
+    depends_on: [rufus, supervisor]

@@ -1,0 +1,25 @@
+version: 2
+# Dependency updates open pull requests only. Nothing merges automatically:
+# review and merge them yourself. Merging a Grafana Alloy update makes the
+# Release workflow publish a new app version (see README.md).
+updates:
+  - package-ecosystem: docker
+    directory: /ha_alloy
+    schedule:
+      interval: daily
+    labels: [dependencies, alloy]
+
+  - package-ecosystem: docker-compose
+    directory: /tests/e2e
+    schedule:
+      interval: weekly
+    labels: [dependencies, tests]
+    groups:
+      e2e-images:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    labels: [dependencies, ci]

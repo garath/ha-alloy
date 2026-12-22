@@ -1,0 +1,39 @@
+// Home Assistant metrics to Rufus's Prometheus receiver.
+//
+// Loaded only when metrics_enabled is true. Home Assistant's Prometheus
+// integration is read through the Supervisor's proxy to Core, authenticated
+// with this app's own SUPERVISOR_TOKEN (requires homeassistant_api: true).
+// Which entities are exported is set by the prometheus: filter in
+// Home Assistant's configuration.yaml; this app does not filter.
+
+prometheus.scrape "homeassistant" {
+	job_name = "homeassistant"
+	targets  = [{
+		__address__ = "supervisor",
+		host        = sys.env("HA_ALLOY_HOST"),
+	}]
+	scheme          = "http"
+	metrics_path    = "/core/api/prometheus"
+	scrape_interval = sys.env("HA_ALLOY_SCRAPE_INTERVAL")
+	scrape_timeout  = "10s"
+
+	authorization {
+		type        = "Bearer"
+		credentials = sys.env("SUPERVISOR_TOKEN")
+	}
+	forward_to = [prometheus.remote_write.rufus.receiver]
+}
+
+prometheus.remote_write "rufus" {
+	endpoint {
+		url = sys.env("HA_ALLOY_PROMETHEUS_URL")
+
+		tls_config {
+			ca_file     = "/tmp/ha-alloy/tls/ca.crt"
+			cert_file   = "/tmp/ha-alloy/tls/client.crt"
+			key_file    = "/tmp/ha-alloy/tls/client.key"
+			server_name = sys.env("HA_ALLOY_SERVER_NAME")
+			min_version = "TLS12"
+		}
+	}
+}

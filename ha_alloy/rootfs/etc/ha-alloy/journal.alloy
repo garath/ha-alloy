@@ -1,0 +1,83 @@
+// Host journal to Rufus's Loki receiver.
+//
+// This file is fixed: the start script validates every app option and passes
+// it in through an environment variable, read here with sys.env. No option
+// value is ever written into this file.
+
+logging {
+	level  = sys.env("HA_ALLOY_LOG_LEVEL")
+	format = "logfmt"
+}
+
+loki.relabel "journal" {
+	forward_to = []
+
+	// The app prints a heartbeat line to its own output every five minutes.
+	// Docker writes it to the host journal at info priority. Give it the
+	// identifier that Rufus's LogShippingStopped alert counts. Only this app's
+	// own container can produce it.
+	rule {
+		source_labels = ["__journal_container_name", "__journal_message"]
+		separator     = ";"
+		regex         = sys.env("HA_ALLOY_CONTAINER_NAME") + ";homelab log pipeline heartbeat"
+		target_label  = "__journal_syslog_identifier"
+		replacement   = "homelab-log-heartbeat"
+	}
+
+	// Keep entries at the configured priority or more severe, and the
+	// heartbeat whatever its priority, as Rufus's own agents do.
+	rule {
+		source_labels = ["__journal_priority", "__journal_syslog_identifier"]
+		separator     = ";"
+		regex         = "[0-" + sys.env("HA_ALLOY_JOURNAL_MAX_PRIORITY") + "];.*|[0-7];homelab-log-heartbeat"
+		action        = "keep"
+	}
+
+	rule {
+		source_labels = ["__journal__systemd_unit"]
+		target_label  = "unit"
+	}
+
+	rule {
+		source_labels = ["__journal_syslog_identifier"]
+		target_label  = "syslog_identifier"
+	}
+
+	rule {
+		source_labels = ["__journal_priority_keyword"]
+		target_label  = "level"
+	}
+
+	// Core, Supervisor and app containers log through Docker's journald driver.
+	rule {
+		source_labels = ["__journal_container_name"]
+		target_label  = "container"
+	}
+}
+
+// The read position is kept under --storage.path (/data/alloy), so a restart
+// resumes where it stopped instead of re-reading the last 12 hours.
+loki.source.journal "host" {
+	path          = sys.env("HA_ALLOY_JOURNAL_PATH")
+	max_age       = "12h"
+	relabel_rules = loki.relabel.journal.rules
+	labels        = {
+		job  = "homelab-journal",
+		host = sys.env("HA_ALLOY_HOST"),
+	}
+	forward_to = [loki.write.rufus.receiver]
+}
+
+loki.write "rufus" {
+	endpoint {
+		url = sys.env("HA_ALLOY_LOKI_URL")
+
+		tls_config {
+			ca_file     = "/tmp/ha-alloy/tls/ca.crt"
+			cert_file   = "/tmp/ha-alloy/tls/client.crt"
+			key_file    = "/tmp/ha-alloy/tls/client.key"
+			server_name = sys.env("HA_ALLOY_SERVER_NAME")
+			min_version = "TLS12"
+		}
+	}
+}

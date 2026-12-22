@@ -1,0 +1,12 @@
+{
+  "host": "parents-pi",
+  "rufus_address": "100.64.0.17",
+  "server_name": "monitoring.rufus.internal",
+  "loki_port": 9274,
+  "prometheus_port": 9273,
+  "journal_max_priority": 5,
+  "metrics_enabled": true,
+  "scrape_interval": "60s",
+  "heartbeat_enabled": true,
+  "log_level": "info"
+}

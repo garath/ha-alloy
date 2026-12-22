@@ -1,0 +1,57 @@
+// Stand-in for Rufus: the same mutual-TLS receivers as Rufus's Alloy
+// (loki.source.api on 9274, prometheus.receive_http on 9273), forwarding to a
+// local Loki and Prometheus.
+
+loki.source.api "remote" {
+	http {
+		listen_address = "0.0.0.0"
+		listen_port    = 9274
+
+		tls {
+			cert_file        = "/certs/server.crt"
+			key_file         = "/certs/server.key"
+			client_ca_file   = "/certs/ca.crt"
+			client_auth_type = "RequireAndVerifyClientCert"
+		}
+	}
+
+	grpc {
+		listen_address = "127.0.0.1"
+		listen_port    = 0
+	}
+	use_incoming_timestamp = true
+	forward_to             = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+	endpoint {
+		url = "http://loki:3100/loki/api/v1/push"
+	}
+}
+
+prometheus.receive_http "remote" {
+	http {
+		listen_address = "0.0.0.0"
+		listen_port    = 9273
+
+		tls {
+			cert_file        = "/certs/server.crt"
+			key_file         = "/certs/server.key"
+			client_ca_file   = "/certs/ca.crt"
+			client_auth_type = "RequireAndVerifyClientCert"
+			min_version      = "VersionTLS12"
+		}
+	}
+
+	grpc {
+		listen_address = "127.0.0.1"
+		listen_port    = 0
+	}
+	forward_to = [prometheus.remote_write.local.receiver]
+}
+
+prometheus.remote_write "local" {
+	endpoint {
+		url = "http://prometheus:9090/api/v1/write"
+	}
+}

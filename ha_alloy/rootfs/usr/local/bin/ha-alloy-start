@@ -1,0 +1,261 @@
+#!/usr/bin/bash
+# Start script for the Grafana Alloy Home Assistant app.
+#
+# Runs as root only long enough to read and validate the app options, write
+# the TLS material to tmpfs, and find the journal. Alloy then runs as the
+# unprivileged alloy user with no capabilities and no_new_privs.
+#
+# Option values never reach the Alloy configuration as text: the files in
+# /etc/ha-alloy are fixed and read the validated values with sys.env().
+# Certificate and key contents are never printed.
+#
+# Set HA_ALLOY_MODE=check to validate the options and the generated
+# configuration with `alloy validate`, then exit (used by the tests).
+
+set -Eeuo pipefail
+umask 077
+
+readonly OPTIONS_FILE=/data/options.json
+readonly CONFIG_SOURCE=/etc/ha-alloy
+readonly RUNTIME_DIR=/tmp/ha-alloy
+readonly TLS_DIR="${RUNTIME_DIR}/tls"
+readonly CONFIG_DIR="${RUNTIME_DIR}/config"
+readonly STORAGE_DIR=/data/alloy
+readonly ALLOY_USER=alloy
+readonly HEARTBEAT_MESSAGE="homelab log pipeline heartbeat"
+readonly HEARTBEAT_SECONDS=300
+
+log() { printf '[ha-alloy] %s\n' "$*" >&2; }
+fail() {
+    log "ERROR: $*"
+    exit 1
+}
+
+[[ -r ${OPTIONS_FILE} ]] || fail "${OPTIONS_FILE} is missing. This image must run as a Home Assistant app."
+jq -e 'type == "object"' "${OPTIONS_FILE}" >/dev/null 2>&1 || fail "${OPTIONS_FILE} is not a JSON object."
+
+# Print an option as text; print nothing if it is unset or null.
+option() {
+    jq -r --arg key "$1" 'if has($key) and .[$key] != null then .[$key] | tostring else empty end' "${OPTIONS_FILE}"
+}
+
+require() {
+    local value
+    value="$(option "$1")"
+    [[ -n ${value} ]] || fail "Option '$1' is required. Set it on the app's Configuration tab."
+    printf '%s' "${value}"
+}
+
+is_dns_name() {
+    local name=$1 label
+    [[ ${#name} -le 253 && ${name} =~ ^[A-Za-z0-9.-]+$ && ${name} != .* && ${name} != *. && ${name} != *..* ]] || return 1
+    IFS=. read -ra labels <<<"${name}"
+    for label in "${labels[@]}"; do
+        [[ ${label} =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]] || return 1
+    done
+    # An all-numeric last label would make a malformed IPv4 address pass.
+    [[ ! ${labels[-1]} =~ ^[0-9]+$ ]]
+}
+
+is_ipv4() {
+    local octet
+    [[ $1 =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+    for octet in "${BASH_REMATCH[@]:1}"; do
+        [[ ${octet} =~ ^(0|[1-9][0-9]*)$ ]] && ((octet <= 255)) || return 1
+    done
+}
+
+check_port() {
+    local name=$1 value=$2
+    if [[ ! ${value} =~ ^[1-9][0-9]{0,4}$ ]] || ((value > 65535)); then
+        fail "Option '${name}' must be a TCP port from 1 to 65535."
+    fi
+}
+
+# ---------------------------------------------------------------- options
+
+host="$(require host)"
+[[ ${host} =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] ||
+    fail "Option 'host' must be a lowercase host name such as 'parents-pi' (letters, digits and inner hyphens, at most 63 characters)."
+
+rufus_address="$(require rufus_address)"
+is_ipv4 "${rufus_address}" || is_dns_name "${rufus_address}" ||
+    fail "Option 'rufus_address' must be an IPv4 address or a DNS name, without a scheme, port or path."
+
+server_name="$(require server_name)"
+is_dns_name "${server_name}" || fail "Option 'server_name' must be a DNS name, such as monitoring.rufus.internal."
+
+loki_port="$(require loki_port)"
+check_port loki_port "${loki_port}"
+prometheus_port="$(require prometheus_port)"
+check_port prometheus_port "${prometheus_port}"
+
+journal_max_priority="$(require journal_max_priority)"
+[[ ${journal_max_priority} =~ ^[0-7]$ ]] ||
+    fail "Option 'journal_max_priority' must be a number from 0 (emerg) to 7 (debug); 5 keeps notice and more severe."
+
+metrics_enabled="$(require metrics_enabled)"
+[[ ${metrics_enabled} == true || ${metrics_enabled} == false ]] || fail "Option 'metrics_enabled' must be true or false."
+
+heartbeat_enabled="$(require heartbeat_enabled)"
+[[ ${heartbeat_enabled} == true || ${heartbeat_enabled} == false ]] || fail "Option 'heartbeat_enabled' must be true or false."
+
+log_level="$(require log_level)"
+[[ ${log_level} =~ ^(debug|info|warn|error)$ ]] || fail "Option 'log_level' must be debug, info, warn or error."
+
+scrape_interval=60s
+if [[ ${metrics_enabled} == true ]]; then
+    scrape_interval="$(require scrape_interval)"
+    [[ ${scrape_interval} =~ ^([1-9][0-9]{0,4})(s|m|h)$ ]] ||
+        fail "Option 'scrape_interval' must be a whole number of seconds, minutes or hours, such as 60s, 2m or 1h."
+    case ${BASH_REMATCH[2]} in
+    s) interval_seconds=${BASH_REMATCH[1]} ;;
+    m) interval_seconds=$((BASH_REMATCH[1] * 60)) ;;
+    h) interval_seconds=$((BASH_REMATCH[1] * 3600)) ;;
+    esac
+    ((interval_seconds >= 10 && interval_seconds <= 3600)) ||
+        fail "Option 'scrape_interval' must be between 10s and 1h."
+    [[ -n ${SUPERVISOR_TOKEN:-} ]] ||
+        fail "SUPERVISOR_TOKEN is not set, so Home Assistant metrics cannot be read. The app needs homeassistant_api: true; set metrics_enabled to false to send logs only."
+fi
+
+# ----------------------------------------------------------- certificates
+
+rm -rf "${RUNTIME_DIR}"
+install -d -m 0750 -o root -g "${ALLOY_USER}" "${RUNTIME_DIR}" "${TLS_DIR}" "${CONFIG_DIR}"
+
+# Write a PEM option to a file. Accepts real line breaks, literal "\n"
+# sequences, or a block pasted onto one line with spaces between lines.
+write_pem() {
+    local key=$1 file=$2
+    jq -e --arg key "${key}" 'has($key) and .[$key] != null and (.[$key] | tostring | length) > 0' "${OPTIONS_FILE}" >/dev/null ||
+        fail "Option '${key}' is required. Paste the PEM text, including the BEGIN and END lines."
+    jq -r --arg key "${key}" '.[$key] | tostring' "${OPTIONS_FILE}" |
+        sed -e 's/\\n/\n/g' -e 's/\r//g' |
+        sed -E -e 's/(-----BEGIN [A-Z0-9 ]+-----)/\n\1\n/g' -e 's/(-----END [A-Z0-9 ]+-----)/\n\1\n/g' |
+        awk '
+            function flush() {
+                while (length(body) > 0) {
+                    print substr(body, 1, 64)
+                    body = substr(body, 65)
+                }
+            }
+            /^-----(BEGIN|END) [A-Z0-9 ]+-----$/ { flush(); print; next }
+            { gsub(/[ \t]/, ""); body = body $0 }
+            END { flush() }
+        ' >"${file}"
+    chown "root:${ALLOY_USER}" "${file}"
+    chmod 0640 "${file}"
+}
+
+write_pem ca_certificate "${TLS_DIR}/ca.crt"
+write_pem client_certificate "${TLS_DIR}/client.crt"
+write_pem client_key "${TLS_DIR}/client.key"
+
+# openssl output is discarded: it can echo parts of the input.
+openssl x509 -noout -in "${TLS_DIR}/ca.crt" >/dev/null 2>&1 ||
+    fail "Option 'ca_certificate' is not a PEM certificate."
+openssl x509 -noout -in "${TLS_DIR}/client.crt" >/dev/null 2>&1 ||
+    fail "Option 'client_certificate' is not a PEM certificate."
+openssl pkey -noout -in "${TLS_DIR}/client.key" -passin pass: >/dev/null 2>&1 ||
+    fail "Option 'client_key' is not an unencrypted PEM private key."
+
+client_public_key="$(openssl x509 -noout -pubkey -in "${TLS_DIR}/client.crt" 2>/dev/null)"
+key_public_key="$(openssl pkey -pubout -in "${TLS_DIR}/client.key" 2>/dev/null)"
+[[ ${client_public_key} == "${key_public_key}" ]] ||
+    fail "Option 'client_key' does not belong to 'client_certificate'."
+unset client_public_key key_public_key
+
+openssl verify -CAfile "${TLS_DIR}/ca.crt" -purpose sslclient "${TLS_DIR}/client.crt" >/dev/null 2>&1 ||
+    fail "Option 'client_certificate' is not signed by 'ca_certificate', is expired or not yet valid, or is not allowed for TLS client authentication (extendedKeyUsage=clientAuth)."
+
+client_subject="$(openssl x509 -noout -subject -nameopt RFC2253 -in "${TLS_DIR}/client.crt" 2>/dev/null)"
+client_cn="$(sed -nE 's/^subject=(.*,)?CN=([^,]*).*$/\2/p' <<<"${client_subject}")"
+client_expiry="$(openssl x509 -noout -enddate -in "${TLS_DIR}/client.crt" 2>/dev/null | cut -d= -f2)"
+log "Client certificate CN=${client_cn:-?}, valid until ${client_expiry}."
+[[ ${client_cn} == "${host}" ]] ||
+    log "WARNING: the client certificate's CN (${client_cn:-none}) differs from the host option (${host})."
+openssl x509 -noout -checkend $((30 * 24 * 3600)) -in "${TLS_DIR}/client.crt" >/dev/null 2>&1 ||
+    log "WARNING: the client certificate expires within 30 days."
+
+# ---------------------------------------------------------------- journal
+
+journal_path=""
+for candidate in /var/log/journal /run/log/journal; do
+    if [[ -d ${candidate} ]] && [[ -n "$(find "${candidate}" -maxdepth 2 -name '*.journal' -print -quit 2>/dev/null)" ]]; then
+        journal_path=${candidate}
+        break
+    fi
+done
+[[ -n ${journal_path} ]] ||
+    fail "No journal files in /var/log/journal or /run/log/journal. The app needs journald: true."
+journal_gid="$(find "${journal_path}" -maxdepth 2 -name '*.journal' -printf '%G\n' -quit)"
+[[ ${journal_gid} =~ ^[0-9]+$ ]] || fail "Cannot determine the group of the journal files in ${journal_path}."
+log "Reading the journal in ${journal_path} with group ID ${journal_gid}."
+
+# ------------------------------------------------------------------ Alloy
+
+container_name="addon_${HOSTNAME//-/_}"
+[[ ${container_name} =~ ^[a-z0-9_]+$ ]] || fail "Unexpected container host name '${HOSTNAME}'."
+
+install -m 0640 -o root -g "${ALLOY_USER}" "${CONFIG_SOURCE}/journal.alloy" "${CONFIG_DIR}/journal.alloy"
+if [[ ${metrics_enabled} == true ]]; then
+    install -m 0640 -o root -g "${ALLOY_USER}" "${CONFIG_SOURCE}/metrics.alloy" "${CONFIG_DIR}/metrics.alloy"
+fi
+
+install -d -m 0700 -o "${ALLOY_USER}" -g "${ALLOY_USER}" "${STORAGE_DIR}"
+chown -R "${ALLOY_USER}:${ALLOY_USER}" "${STORAGE_DIR}"
+
+export HA_ALLOY_HOST="${host}"
+export HA_ALLOY_SERVER_NAME="${server_name}"
+export HA_ALLOY_LOKI_URL="https://${rufus_address}:${loki_port}/loki/api/v1/push"
+export HA_ALLOY_PROMETHEUS_URL="https://${rufus_address}:${prometheus_port}/api/v1/metrics/write"
+export HA_ALLOY_JOURNAL_PATH="${journal_path}"
+export HA_ALLOY_JOURNAL_MAX_PRIORITY="${journal_max_priority}"
+export HA_ALLOY_SCRAPE_INTERVAL="${scrape_interval}"
+export HA_ALLOY_CONTAINER_NAME="${container_name}"
+export HA_ALLOY_LOG_LEVEL="${log_level}"
+
+# Drop to the alloy user: only the journal's group as a supplementary group,
+# an empty capability bounding set, and no_new_privs.
+unprivileged() {
+    setpriv --reuid="${ALLOY_USER}" --regid="${ALLOY_USER}" --groups="${journal_gid}" \
+        --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs -- "$@"
+}
+
+if [[ ${HA_ALLOY_MODE:-run} == check ]]; then
+    unprivileged /usr/bin/alloy validate "${CONFIG_DIR}"
+    log "Configuration is valid (metrics_enabled=${metrics_enabled})."
+    exit 0
+fi
+
+# Report whether Rufus is reachable, to make network problems (such as the
+# Tailscale app's userspace networking) obvious. Alloy retries on its own.
+for port in "${loki_port}" $([[ ${metrics_enabled} == true ]] && echo "${prometheus_port}"); do
+    if timeout 5 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "${rufus_address}" "${port}" 2>/dev/null; then
+        log "Rufus is reachable at ${rufus_address}:${port}."
+    else
+        log "WARNING: cannot connect to ${rufus_address}:${port}. Check rufus_address and the network path (see the Tailscale section of the documentation)."
+    fi
+done
+
+if [[ ${heartbeat_enabled} == true ]]; then
+    # Written to this app's output, which Docker sends to the host journal.
+    unprivileged /usr/bin/bash -c 'while :; do printf "%s\n" "$1"; sleep "$2"; done' \
+        heartbeat "${HEARTBEAT_MESSAGE}" "${HEARTBEAT_SECONDS}" &
+fi
+
+log "Sending logs to ${HA_ALLOY_LOKI_URL} as host=${host} (journal priority 0-${journal_max_priority})."
+if [[ ${metrics_enabled} == true ]]; then
+    log "Sending Home Assistant metrics every ${scrape_interval} to ${HA_ALLOY_PROMETHEUS_URL}."
+else
+    log "Home Assistant metrics are disabled."
+fi
+
+exec setpriv --reuid="${ALLOY_USER}" --regid="${ALLOY_USER}" --groups="${journal_gid}" \
+    --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs -- \
+    /usr/bin/alloy run \
+    --server.http.listen-addr=127.0.0.1:12345 \
+    --storage.path="${STORAGE_DIR}" \
+    --disable-reporting \
+    "${CONFIG_DIR}"

@@ -1,0 +1,188 @@
+name: Release
+
+# Builds the app image for aarch64 and amd64, publishes it to GHCR under the
+# app version, and, after a merged Grafana Alloy update, bumps the app version
+# so Home Assistant offers the update. The image is pushed before the version
+# changes, so Home Assistant never offers a version it cannot download.
+#
+# Publishing is off until the repository variable PUBLISH_IMAGES is "true".
+
+on:
+  push:
+    branches: [main]
+    paths: ["ha_alloy/**"]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: >-
+          Bump the app version before publishing. "none" publishes the current
+          version if its image does not exist yet. "patch" rebuilds with the
+          latest Ubuntu packages.
+        type: choice
+        options: [none, patch, minor, major]
+        default: none
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/garath/ha-alloy
+
+jobs:
+  plan:
+    if: vars.PUBLISH_IMAGES == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      alloy: ${{ steps.plan.outputs.alloy }}
+      reason: ${{ steps.plan.outputs.reason }}
+      commit: ${{ steps.plan.outputs.commit }}
+      publish: ${{ steps.exists.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: plan
+        env:
+          PREVIOUS: ${{ github.event.before }}
+          BUMP: ${{ github.event_name == 'push' && 'auto' || inputs.bump }}
+        run: scripts/plan-release.sh "${PREVIOUS}" "${BUMP}" | tee -a "${GITHUB_OUTPUT}"
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: exists
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          COMMIT: ${{ steps.plan.outputs.commit }}
+        run: |
+          if output="$(docker manifest inspect "${IMAGE}:${VERSION}" 2>&1)"; then
+            if [[ ${COMMIT} == true ]]; then
+              echo "::error::${IMAGE}:${VERSION} already exists; never overwrite a published version."
+              exit 1
+            fi
+            echo "${IMAGE}:${VERSION} is already published; nothing to do."
+            echo "publish=false" >>"${GITHUB_OUTPUT}"
+          elif grep -qiE 'manifest unknown|name unknown|not found' <<<"${output}"; then
+            echo "publish=true" >>"${GITHUB_OUTPUT}"
+          else
+            echo "::error::Cannot tell whether ${IMAGE}:${VERSION} exists: ${output}"
+            exit 1
+          fi
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.publish == 'true'
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ha_alloy
+          platforms: ${{ matrix.platform }}
+          build-args: |
+            BUILD_ARCH=${{ matrix.arch }}
+            BUILD_VERSION=${{ needs.plan.outputs.version }}
+          provenance: false
+          sbom: false
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+
+      - env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p digests
+          touch "digests/${DIGEST#sha256:}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.arch }}
+          path: digests/*
+          retention-days: 1
+
+  manifest:
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-*
+          merge-multiple: true
+          path: digests
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish the multi-arch image
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          sources=()
+          for digest in digests/*; do sources+=("${IMAGE}@sha256:$(basename "${digest}")"); done
+          [[ ${#sources[@]} -eq 2 ]] || { echo "::error::Expected 2 architecture images, got ${#sources[@]}."; exit 1; }
+          docker buildx imagetools create -t "${IMAGE}:${VERSION}" "${sources[@]}"
+          docker buildx imagetools inspect "${IMAGE}:${VERSION}"
+
+  bump:
+    needs: [plan, manifest]
+    if: needs.plan.outputs.commit == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+
+      - name: Bump the app version
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          ALLOY: ${{ needs.plan.outputs.alloy }}
+          REASON: ${{ needs.plan.outputs.reason }}
+        run: |
+          scripts/bump-version.sh "${VERSION}" "${ALLOY}" "${REASON}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Release ${VERSION} (Grafana Alloy v${ALLOY})"
+          git push origin HEAD:main

@@ -1,0 +1,12 @@
+{
+  "host": "homeassistant",
+  "rufus_address": "192.168.1.17",
+  "server_name": "monitoring.rufus.internal",
+  "loki_port": 9274,
+  "prometheus_port": 9273,
+  "journal_max_priority": 4,
+  "metrics_enabled": false,
+  "scrape_interval": "60s",
+  "heartbeat_enabled": true,
+  "log_level": "warn"
+}

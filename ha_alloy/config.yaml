@@ -1,0 +1,52 @@
+name: Grafana Alloy
+version: "1.0.0"
+slug: ha_alloy
+description: >-
+  Ship the host journal and Home Assistant metrics to a homelab Loki and
+  Prometheus over mutual TLS.
+url: https://github.com/garath/ha-alloy/tree/main/ha_alloy
+arch:
+  - aarch64
+  - amd64
+image: ghcr.io/garath/ha-alloy
+startup: services
+boot: auto
+# Alloy flushes its write-ahead log and journal position on shutdown.
+timeout: 30
+
+# Least privilege: read the host journal, read Home Assistant metrics through
+# the Supervisor's Core proxy, and keep TLS material in memory (/tmp is tmpfs).
+# No ports, no host network, no Supervisor API role, no extra capabilities.
+journald: true
+homeassistant_api: true
+tmpfs: true
+apparmor: true
+
+# The write-ahead log and journal position can be rebuilt; leave them out of
+# backups.
+backup_exclude:
+  - "alloy/*"
+
+options:
+  server_name: monitoring.rufus.internal
+  loki_port: 9274
+  prometheus_port: 9273
+  journal_max_priority: 5
+  metrics_enabled: true
+  scrape_interval: 60s
+  heartbeat_enabled: true
+  log_level: info
+schema:
+  host: str?
+  rufus_address: str?
+  server_name: str
+  loki_port: port
+  prometheus_port: port
+  ca_certificate: str?
+  client_certificate: str?
+  client_key: password?
+  journal_max_priority: int(0,7)
+  metrics_enabled: bool
+  scrape_interval: str
+  heartbeat_enabled: bool
+  log_level: list(debug|info|warn|error)

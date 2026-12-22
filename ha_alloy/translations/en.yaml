@@ -1,0 +1,40 @@
+configuration:
+  host:
+    name: Host label
+    description: Value of the host label on every log line and metric, such as parents-pi. Should match the client certificate's CN.
+  rufus_address:
+    name: Rufus address
+    description: IPv4 address or DNS name of the monitoring server, without scheme or port. Use the Tailscale IPv4 address on a Tailscale-only Pi.
+  server_name:
+    name: Server name
+    description: Name in the monitoring server's certificate, verified instead of the address.
+  loki_port:
+    name: Loki port
+    description: Port of the Loki push receiver.
+  prometheus_port:
+    name: Prometheus port
+    description: Port of the Prometheus remote-write receiver.
+  ca_certificate:
+    name: CA certificate
+    description: PEM certificate of the private CA, including the BEGIN and END lines.
+  client_certificate:
+    name: Client certificate
+    description: PEM client certificate for this Pi (extendedKeyUsage=clientAuth).
+  client_key:
+    name: Client key
+    description: Unencrypted PEM private key of the client certificate.
+  journal_max_priority:
+    name: Journal priority
+    description: Send entries with this priority or more severe (0 emerg ... 5 notice, 6 info, 7 debug).
+  metrics_enabled:
+    name: Send Home Assistant metrics
+    description: Read Home Assistant's Prometheus metrics through the Supervisor and send them. Off sends logs only.
+  scrape_interval:
+    name: Scrape interval
+    description: How often to read metrics, such as 60s or 2m (10s to 1h).
+  heartbeat_enabled:
+    name: Heartbeat
+    description: Write a log pipeline heartbeat every five minutes for the LogShippingStopped alert.
+  log_level:
+    name: Log level
+    description: Alloy's own log level.

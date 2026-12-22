@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Lint the app configuration
+        uses: frenck/action-addon-linter@479f4f053b96ed00a83ce2c7d8f858e22475aa98 # v2.21.3
+        with:
+          path: ./ha_alloy
+
+      - name: shellcheck
+        run: shellcheck ha_alloy/rootfs/usr/local/bin/ha-alloy-start tests/lib/certs.sh tests/*/run.sh scripts/*.sh
+
+      - name: Compile the AppArmor profile
+        run: sudo apparmor_parser --skip-kernel-load --skip-cache ha_alloy/apparmor.txt
+
+      - name: alloy fmt
+        run: |
+          base="$(sed -n 's/^FROM //p' ha_alloy/Dockerfile)"
+          for file in ha_alloy/rootfs/etc/ha-alloy/*.alloy tests/e2e/rufus.alloy; do
+            echo "alloy fmt --test ${file}"
+            docker run --rm -v "${PWD}:/src:ro" "${base}" fmt --test "/src/${file}"
+          done
+
+      - name: Release planning script
+        run: |
+          out="$(scripts/plan-release.sh "" none)"
+          echo "${out}"
+          grep -qx 'commit=false' <<<"${out}"
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the image
+        run: >-
+          docker build -t ha-alloy:test
+          --build-arg BUILD_ARCH=${{ matrix.arch }}
+          --build-arg BUILD_VERSION=ci
+          ha_alloy
+
+      - name: Render and validate the configuration (alloy validate)
+        run: tests/render/run.sh ha-alloy:test
+
+      - name: End-to-end over mutual TLS, confined by the AppArmor profile
+        run: |
+          if [[ "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null)" == Y ]] && command -v apparmor_parser >/dev/null; then
+            export HA_ALLOY_APPARMOR=1
+          else
+            echo "::warning::AppArmor is not available on this runner; running without the profile."
+          fi
+          tests/e2e/run.sh ha-alloy:test
