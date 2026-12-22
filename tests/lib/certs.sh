@@ -11,7 +11,7 @@ make_certs() {
     local dir=$1 cn=$2
     mkdir -p "${dir}"
     (
-        cd "${dir}"
+        cd "${dir}" || exit 1
         new_key() { openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$1" 2>/dev/null; }
         new_ca() {
             new_key "$1.key"

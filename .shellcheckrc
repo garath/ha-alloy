@@ -1,0 +1,3 @@
+# The scripts pass single-quoted programs to `bash -c` with their values as
+# arguments, on purpose, so nothing is interpolated into code.
+disable=SC2016

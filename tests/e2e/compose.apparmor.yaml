@@ -1,7 +1,7 @@
 # Added by tests/e2e/run.sh when HA_ALLOY_APPARMOR=1, after it loads
-# ha_alloy/apparmor.txt into the kernel.
+# ha_alloy/apparmor.txt into the kernel. Compose appends this to the app's
+# security_opt list in compose.yaml.
 services:
   app:
     security_opt:
-      - seccomp=unconfined
       - apparmor=ha_alloy
