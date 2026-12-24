@@ -3,7 +3,8 @@
 # sends them, with Home Assistant metrics from a fake Supervisor proxy, over
 # mutual TLS to a stand-in for Rufus, which forwards to a local Loki and
 # Prometheus. Then checks labels, filtering, the heartbeat, metrics, and that
-# Alloy runs unprivileged and listens on loopback only.
+# Alloy runs unprivileged and listens on loopback only, and that the app stops
+# cleanly.
 #
 # Usage: tests/e2e/run.sh [image]   (default: ha-alloy:test)
 # Set HA_ALLOY_APPARMOR=1 to load ha_alloy/apparmor.txt (needs sudo and an
@@ -226,6 +227,21 @@ check "Alloy listens on loopback only" bash -c '
     ! grep -Ev "^listen [0-9A-F]{6}7F:|^listen6 00000000000000000000000001000000:" <<<"$lines"' _ "${alloy_status}"
 if [[ ${HA_ALLOY_APPARMOR:-0} == 1 ]]; then
     check "Alloy is confined by ha_alloy//alloy in enforce mode" test "$(field AppArmor:)" = "ha_alloy//alloy (enforce)"
+fi
+
+# --------------------------------------------------------------- stopping
+
+# The Supervisor stops the app with SIGTERM on every update, restart and
+# reboot. Docker's init (root) must be able to forward it to Alloy (the alloy
+# user); otherwise it exits at once and Alloy is killed without saving its
+# journal position.
+app_id="$("${compose[@]}" ps -q app)"
+"${compose[@]}" stop -t 30 app >/dev/null 2>&1
+exit_code="$(docker inspect -f '{{.State.ExitCode}}' "${app_id}")"
+stop_logs="$(docker logs "${app_id}" 2>&1)"
+check "app stops cleanly on SIGTERM (exit code ${exit_code})" bash -c '[[ $1 == 0 || $1 == 143 ]]' _ "${exit_code}"
+check "Docker's init forwarded the stop signal" bash -c '! grep -q "FATAL tini" <<<"$1"' _ "${stop_logs}"
+if [[ ${HA_ALLOY_APPARMOR:-0} == 1 ]]; then
     check "AppArmor denied nothing" bash -c '! sudo dmesg | grep -E "apparmor=\"DENIED\".*profile=\"ha_alloy"'
 fi
 
