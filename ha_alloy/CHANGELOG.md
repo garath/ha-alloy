@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- Rebuild with the latest Ubuntu packages (Grafana Alloy v1.23.0).
+
 ## 1.0.0
 
 - First release, with Grafana Alloy v1.23.0: host journal to Loki and Home

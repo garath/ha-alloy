@@ -1,5 +1,5 @@
 name: Grafana Alloy
-version: "1.0.0"
+version: "1.0.1"
 slug: ha_alloy
 description: >-
   Ship the host journal and Home Assistant metrics to a homelab Loki and
