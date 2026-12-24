@@ -201,7 +201,8 @@ Rufus raises **LogShippingStopped** when a host's
 lines stop for 15 minutes. With `heartbeat_enabled`, the app prints
 `homelab log pipeline heartbeat` to its own output every five minutes. Docker
 writes that output to the host journal (at info priority), the app reads it
-back like any other entry, and gives lines from its own container
+back like any other entry, and gives lines from its own container (both the
+current `app_` and legacy `addon_` Supervisor naming formats)
 `syslog_identifier="homelab-log-heartbeat"` and keeps them whatever
 `journal_max_priority` says. So the heartbeat proves the whole path: journal,
 Alloy, network, Rufus and Loki. The same text from any other container is not

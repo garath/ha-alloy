@@ -195,8 +195,8 @@ log "Reading the journal in ${journal_path} with group ID ${journal_gid}."
 
 # ------------------------------------------------------------------ Alloy
 
-container_name="addon_${HOSTNAME//-/_}"
-[[ ${container_name} =~ ^[a-z0-9_]+$ ]] || fail "Unexpected container host name '${HOSTNAME}'."
+container_slug="${HOSTNAME//-/_}"
+[[ ${container_slug} =~ ^[a-z0-9_]+$ ]] || fail "Unexpected container host name '${HOSTNAME}'."
 
 install -m 0640 -o root -g "${ALLOY_USER}" "${CONFIG_SOURCE}/journal.alloy" "${CONFIG_DIR}/journal.alloy"
 if [[ ${metrics_enabled} == true ]]; then
@@ -213,7 +213,7 @@ export HA_ALLOY_PROMETHEUS_URL="https://${rufus_address}:${prometheus_port}/api/
 export HA_ALLOY_JOURNAL_PATH="${journal_path}"
 export HA_ALLOY_JOURNAL_MAX_PRIORITY="${journal_max_priority}"
 export HA_ALLOY_SCRAPE_INTERVAL="${scrape_interval}"
-export HA_ALLOY_CONTAINER_NAME="${container_name}"
+export HA_ALLOY_CONTAINER_SLUG="${container_slug}"
 export HA_ALLOY_LOG_LEVEL="${log_level}"
 # Alloy writes its journal position through a temporary file that it renames;
 # keep that on the same file system as the position file.

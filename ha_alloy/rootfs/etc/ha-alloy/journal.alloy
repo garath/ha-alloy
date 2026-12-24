@@ -15,11 +15,11 @@ loki.relabel "journal" {
 	// The app prints a heartbeat line to its own output every five minutes.
 	// Docker writes it to the host journal at info priority. Give it the
 	// identifier that Rufus's LogShippingStopped alert counts. Only this app's
-	// own container can produce it.
+	// own container can produce it, under either Supervisor naming scheme.
 	rule {
 		source_labels = ["__journal_container_name", "__journal_message"]
 		separator     = ";"
-		regex         = sys.env("HA_ALLOY_CONTAINER_NAME") + ";homelab log pipeline heartbeat"
+		regex         = "(?:app|addon)_" + sys.env("HA_ALLOY_CONTAINER_SLUG") + ";homelab log pipeline heartbeat"
 		target_label  = "__journal_syslog_identifier"
 		replacement   = "homelab-log-heartbeat"
 	}

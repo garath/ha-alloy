@@ -20,7 +20,8 @@ source "${root}/tests/lib/certs.sh"
 readonly HOST=e2e-pi
 readonly JOURNAL_GID=190
 readonly MACHINE_ID=0123456789abcdef0123456789abcdef
-readonly APP_CONTAINER=addon_e2e_ha_alloy
+readonly APP_CONTAINER=app_e2e_ha_alloy
+readonly LEGACY_CONTAINER=addon_e2e_ha_alloy
 
 work="$(mktemp -d)"
 export E2E_WORK="${work}" HA_ALLOY_IMAGE="${image}"
@@ -75,8 +76,10 @@ entries = [
     ("3", "hassio_supervisor", "docker.service", "hassio_supervisor", "e2e error from the supervisor"),
     ("5", "dockerd", "docker.service", None, "e2e notice from docker"),
     ("6", "systemd", "init.scope", None, "e2e info that must be dropped"),
+    ("6", "app_e2e_ha_alloy", "docker.service", "app_e2e_ha_alloy", "homelab log pipeline heartbeat"),
     ("6", "addon_e2e_ha_alloy", "docker.service", "addon_e2e_ha_alloy", "homelab log pipeline heartbeat"),
     ("6", "addon_other", "docker.service", "addon_other", "homelab log pipeline heartbeat"),
+    ("6", "app_other", "docker.service", "app_other", "homelab log pipeline heartbeat"),
 ]
 with open(sys.argv[1], "w") as f:
     for i, (priority, identifier, unit, container, message) in enumerate(entries):
@@ -117,7 +120,7 @@ logs="" up=""
 for _ in $(seq 1 60); do
     logs="$(loki_query 2>/dev/null || true)"
     up="$(prom_value "up{job=\"homeassistant\",host=\"${HOST}\"}" 2>/dev/null || true)"
-    if [[ ${logs} == *heartbeat* && ${up} == 1 ]]; then
+    if [[ ${logs} == *"${APP_CONTAINER}"* && ${logs} == *"${LEGACY_CONTAINER}"* && ${up} == 1 ]]; then
         break
     fi
     sleep 3
@@ -160,7 +163,11 @@ check "info entry dropped (priority 6)" has_line absent host="${HOST}" -- "e2e i
 check "own heartbeat relabelled for LogShippingStopped" has_line \
     job=homelab-journal host="${HOST}" syslog_identifier=homelab-log-heartbeat container="${APP_CONTAINER}" level=info \
     -- "homelab log pipeline heartbeat"
-check "heartbeat text from another container dropped" has_line absent container=addon_other -- "homelab log pipeline heartbeat"
+check "own heartbeat under the legacy name is still relabelled" has_line \
+    job=homelab-journal host="${HOST}" syslog_identifier=homelab-log-heartbeat container="${LEGACY_CONTAINER}" level=info \
+    -- "homelab log pipeline heartbeat"
+check "heartbeat text from another legacy container dropped" has_line absent container=addon_other -- "homelab log pipeline heartbeat"
+check "heartbeat text from another app container dropped" has_line absent container=app_other -- "homelab log pipeline heartbeat"
 
 # --------------------------------------------------------------- metrics
 
