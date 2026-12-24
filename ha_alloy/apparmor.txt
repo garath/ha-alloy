@@ -12,6 +12,9 @@ profile ha_alloy flags=(attach_disconnected,mediate_deleted) {
   capability dac_override,
   capability fowner,
   capability fsetid,
+  # Docker's init runs as root and forwards stop signals to Alloy, which runs
+  # as the alloy user; signalling another user's process needs CAP_KILL.
+  capability kill,
   capability setgid,
   capability setpcap,
   capability setuid,
