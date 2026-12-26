@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end test: the app reads sample entries from a real journal file and
 # sends them, with Home Assistant metrics from a fake Supervisor proxy, over
-# mutual TLS to a stand-in for Rufus, which forwards to a local Loki and
+# mutual TLS to a test receiver, which forwards to a local Loki and
 # Prometheus. Then checks labels, filtering, the heartbeat, metrics, and that
 # Alloy runs unprivileged and listens on loopback only, and that the app stops
 # cleanly.
@@ -60,9 +60,9 @@ check() { # description, then a command that succeeds when the check passes
 
 make_certs "${work}/certs" "${HOST}"
 mkdir -p "${work}/data"
-make_options "${root}/tests/render/options/parents-pi.json" "${work}/certs" \
+make_options "${root}/tests/render/options/logs-and-metrics.json" "${work}/certs" \
     "o['host'] = '${HOST}'" \
-    'o["rufus_address"] = "rufus"' \
+    'o["receiver_address"] = "receiver"' \
     'o["scrape_interval"] = "10s"' >"${work}/data/options.json"
 
 # ------------------------------------------------------------ the journal
@@ -161,7 +161,7 @@ check "error entry with container, unit, level and job labels" has_line \
     syslog_identifier=hassio_supervisor level=error -- "e2e error from the supervisor"
 check "notice entry kept (priority 5)" has_line host="${HOST}" syslog_identifier=dockerd level=notice -- "e2e notice from docker"
 check "info entry dropped (priority 6)" has_line absent host="${HOST}" -- "e2e info that must be dropped"
-check "own heartbeat relabelled for LogShippingStopped" has_line \
+check "own heartbeat carries the alert label" has_line \
     job=homelab-journal host="${HOST}" syslog_identifier=homelab-log-heartbeat container="${APP_CONTAINER}" level=info \
     -- "homelab log pipeline heartbeat"
 check "own heartbeat under the legacy name is still relabelled" has_line \
@@ -179,7 +179,7 @@ check "Home Assistant metric arrives with job and host labels" \
 # ------------------------------------------------------ the app container
 
 app_logs="$("${compose[@]}" logs --no-color app 2>&1)"
-check "app reports Rufus reachable" grep -q "Rufus is reachable at rufus:9274" <<<"${app_logs}"
+check "app reports the receiver reachable" grep -Fq "Receiver is reachable at receiver:9274." <<<"${app_logs}"
 check "app prints its heartbeat" grep -q "homelab log pipeline heartbeat" <<<"${app_logs}"
 check "app logs contain no certificate or key material" \
     bash -c '! grep -Eq "PRIVATE KEY|BEGIN CERTIFICATE|$1" <<<"$2"' _ "$(sed -n 2p "${work}/certs/client.key")" "${app_logs}"

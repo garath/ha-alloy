@@ -17,18 +17,17 @@ services:
     ports:
       - "127.0.0.1:9090:9090"
 
-  # Rufus's receivers, with the throwaway CA and a server certificate for
-  # monitoring.rufus.internal. The app reaches it by the name "rufus", so a
-  # successful connection also proves it verifies server_name, not the address.
-  rufus:
+  # The service name differs from the DNS name in the TLS certificate
+  # (monitoring.example.net), so this exercises the server_name override.
+  receiver:
     image: grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
     command:
       - run
       - --server.http.listen-addr=127.0.0.1:12345
       - --storage.path=/tmp/alloy
-      - /etc/rufus/rufus.alloy
+      - /etc/alloy/receiver.alloy
     volumes:
-      - ./rufus.alloy:/etc/rufus/rufus.alloy:ro
+      - ./receiver.alloy:/etc/alloy/receiver.alloy:ro
       - ${E2E_WORK}/certs:/certs:ro
     depends_on: [loki, prometheus]
 
@@ -56,4 +55,4 @@ services:
     volumes:
       - ${E2E_WORK}/data:/data
       - ${E2E_WORK}/journal:/var/log/journal:ro
-    depends_on: [rufus, supervisor]
+    depends_on: [receiver, supervisor]

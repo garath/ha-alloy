@@ -2,9 +2,8 @@
 
 A Home Assistant OS app ("add-on") that runs [Grafana Alloy][alloy] to send
 the host journal to Loki and Home Assistant's Prometheus metrics to
-Prometheus remote write, over mutual TLS. It is built for a homelab whose
-monitoring server (Rufus) accepts both with client certificates from a
-private CA.
+Prometheus remote write, over mutual TLS. Set the receiver address, TLS
+server name, and client credentials for your own monitoring server.
 
 [![Add repository to Home Assistant][repo-badge]][repo-link]
 
@@ -41,7 +40,7 @@ tests/e2e/run.sh ha-alloy:test
   clear message, that certificate and key text is never printed, and that the
   fixed `.alloy` files pass `alloy fmt --test`.
 - **End to end** writes sample entries into a real journal file, starts a
-  stand-in for Rufus (Alloy with the same mTLS receivers) in front of Loki and
+  test Alloy instance with mTLS receivers in front of Loki and
   Prometheus, and a stand-in for the Supervisor's Core proxy. It checks the
   labels, the priority filter, the heartbeat, the metrics, that Alloy runs
   without root or capabilities with `no_new_privs`, and that it listens on
@@ -66,6 +65,9 @@ Everything in the image has an update source:
   the Release workflow by hand with `bump: patch`.
 - **GitHub Actions** and the **test images** are pinned by commit SHA and
   digest, and updated by Dependabot.
+
+App releases follow [Semantic Versioning (SemVer)](https://semver.org/).
+While the app is in `0.x`, minor releases may include breaking changes.
 
 When an Alloy update merges, the Release workflow
 (`.github/workflows/release.yml`) builds and pushes the multi-arch image to

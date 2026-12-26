@@ -1,4 +1,4 @@
-// Home Assistant metrics to Rufus's Prometheus receiver.
+// Home Assistant metrics to the configured Prometheus receiver.
 //
 // Loaded only when metrics_enabled is true. Home Assistant's Prometheus
 // integration is read through the Supervisor's proxy to Core, authenticated
@@ -21,10 +21,10 @@ prometheus.scrape "homeassistant" {
 		type        = "Bearer"
 		credentials = sys.env("SUPERVISOR_TOKEN")
 	}
-	forward_to = [prometheus.remote_write.rufus.receiver]
+	forward_to = [prometheus.remote_write.remote.receiver]
 }
 
-prometheus.remote_write "rufus" {
+prometheus.remote_write "remote" {
 	endpoint {
 		url = sys.env("HA_ALLOY_PROMETHEUS_URL")
 

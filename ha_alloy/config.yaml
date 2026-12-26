@@ -1,9 +1,11 @@
 name: Grafana Alloy
-version: "0.1.0"
+version: "0.2.0"
+breaking_versions:
+  - "0.2.0"
 slug: ha_alloy
 description: >-
-  Ship the host journal and Home Assistant metrics to a homelab Loki and
-  Prometheus over mutual TLS.
+  Ship the host journal to Loki and Home Assistant metrics to Prometheus over
+  mutual TLS.
 url: https://github.com/garath/ha-alloy/tree/main/ha_alloy
 arch:
   - aarch64
@@ -27,7 +29,6 @@ backup_exclude:
   - "alloy/*"
 
 options:
-  server_name: monitoring.rufus.internal
   loki_port: 9274
   prometheus_port: 9273
   journal_max_priority: 5
@@ -37,7 +38,7 @@ options:
   log_level: info
 schema:
   host: str?
-  rufus_address: str?
+  receiver_address: str
   server_name: str
   loki_port: port
   prometheus_port: port

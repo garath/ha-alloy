@@ -1,6 +1,4 @@
-// Stand-in for Rufus: the same mutual-TLS receivers as Rufus's Alloy
-// (loki.source.api on 9274, prometheus.receive_http on 9273), forwarding to a
-// local Loki and Prometheus.
+// Mutual-TLS receivers forwarding to a local Loki and Prometheus.
 
 loki.source.api "remote" {
 	http {

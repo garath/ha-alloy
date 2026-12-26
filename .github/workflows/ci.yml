@@ -31,7 +31,7 @@ jobs:
       - name: alloy fmt
         run: |
           base="$(sed -n 's/^FROM //p' ha_alloy/Dockerfile)"
-          for file in ha_alloy/rootfs/etc/ha-alloy/*.alloy tests/e2e/rufus.alloy; do
+          for file in ha_alloy/rootfs/etc/ha-alloy/*.alloy tests/e2e/receiver.alloy; do
             echo "alloy fmt --test ${file}"
             docker run --rm -v "${PWD}:/src:ro" "${base}" fmt --test "/src/${file}"
           done

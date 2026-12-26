@@ -1,13 +1,13 @@
 configuration:
   host:
     name: Host label
-    description: Value of the host label on every log line and metric, such as parents-pi. Should match the client certificate's CN.
-  rufus_address:
-    name: Rufus address
-    description: IPv4 address or DNS name of the monitoring server, without scheme or port. Use the Tailscale IPv4 address on a Tailscale-only Pi.
+    description: Value of the host label on every log line and metric, such as ha-pi. Should match the client certificate's CN.
+  receiver_address:
+    name: Receiver address
+    description: IPv4 address or DNS name shared by the log and metrics receivers, without a scheme or port.
   server_name:
     name: Server name
-    description: Name in the monitoring server's certificate, verified instead of the address.
+    description: DNS name in the receiver's TLS certificate, verified instead of the address. Required even if it matches the receiver address.
   loki_port:
     name: Loki port
     description: Port of the Loki push receiver.
@@ -34,7 +34,7 @@ configuration:
     description: How often to read metrics, such as 60s or 2m (10s to 1h).
   heartbeat_enabled:
     name: Heartbeat
-    description: Write a log pipeline heartbeat every five minutes for the LogShippingStopped alert.
+    description: Write a log pipeline heartbeat every five minutes so you can alert on missing logs.
   log_level:
     name: Log level
     description: Alloy's own log level.

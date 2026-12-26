@@ -1,4 +1,4 @@
-// Host journal to Rufus's Loki receiver.
+// Host journal to the configured Loki receiver.
 //
 // This file is fixed: the start script validates every app option and passes
 // it in through an environment variable, read here with sys.env. No option
@@ -14,8 +14,8 @@ loki.relabel "journal" {
 
 	// The app prints a heartbeat line to its own output every five minutes.
 	// Docker writes it to the host journal at info priority. Give it the
-	// identifier that Rufus's LogShippingStopped alert counts. Only this app's
-	// own container can produce it, under either Supervisor naming scheme.
+	// heartbeat identifier so alerts can track it. This rule only matches this
+	// app's container, under either Supervisor naming scheme.
 	rule {
 		source_labels = ["__journal_container_name", "__journal_message"]
 		separator     = ";"
@@ -25,7 +25,7 @@ loki.relabel "journal" {
 	}
 
 	// Keep entries at the configured priority or more severe, and the
-	// heartbeat whatever its priority, as Rufus's own agents do.
+	// heartbeat whatever its priority.
 	rule {
 		source_labels = ["__journal_priority", "__journal_syslog_identifier"]
 		separator     = ";"
@@ -65,10 +65,10 @@ loki.source.journal "host" {
 		job  = "homelab-journal",
 		host = sys.env("HA_ALLOY_HOST"),
 	}
-	forward_to = [loki.write.rufus.receiver]
+	forward_to = [loki.write.remote.receiver]
 }
 
-loki.write "rufus" {
+loki.write "remote" {
 	endpoint {
 		url = sys.env("HA_ALLOY_LOKI_URL")
 

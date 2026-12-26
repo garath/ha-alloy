@@ -1,7 +1,7 @@
 {
-  "host": "homeassistant",
-  "rufus_address": "192.168.1.17",
-  "server_name": "monitoring.rufus.internal",
+  "host": "ha-pi",
+  "receiver_address": "192.0.2.17",
+  "server_name": "monitoring.example.net",
   "loki_port": 9274,
   "prometheus_port": 9273,
   "journal_max_priority": 4,

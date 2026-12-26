@@ -76,14 +76,14 @@ check_port() {
 
 host="$(require host)"
 [[ ${host} =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] ||
-    fail "Option 'host' must be a lowercase host name such as 'parents-pi' (letters, digits and inner hyphens, at most 63 characters)."
+    fail "Option 'host' must be a lowercase host name such as 'ha-pi' (letters, digits and inner hyphens, at most 63 characters)."
 
-rufus_address="$(require rufus_address)"
-is_ipv4 "${rufus_address}" || is_dns_name "${rufus_address}" ||
-    fail "Option 'rufus_address' must be an IPv4 address or a DNS name, without a scheme, port or path."
+receiver_address="$(require receiver_address)"
+is_ipv4 "${receiver_address}" || is_dns_name "${receiver_address}" ||
+    fail "Option 'receiver_address' must be an IPv4 address or a DNS name, without a scheme, port or path."
 
 server_name="$(require server_name)"
-is_dns_name "${server_name}" || fail "Option 'server_name' must be a DNS name, such as monitoring.rufus.internal."
+is_dns_name "${server_name}" || fail "Option 'server_name' must be a DNS name, such as monitoring.example.net."
 
 loki_port="$(require loki_port)"
 check_port loki_port "${loki_port}"
@@ -208,8 +208,8 @@ chown -R "${ALLOY_USER}:${ALLOY_USER}" "${STORAGE_DIR}"
 
 export HA_ALLOY_HOST="${host}"
 export HA_ALLOY_SERVER_NAME="${server_name}"
-export HA_ALLOY_LOKI_URL="https://${rufus_address}:${loki_port}/loki/api/v1/push"
-export HA_ALLOY_PROMETHEUS_URL="https://${rufus_address}:${prometheus_port}/api/v1/metrics/write"
+export HA_ALLOY_LOKI_URL="https://${receiver_address}:${loki_port}/loki/api/v1/push"
+export HA_ALLOY_PROMETHEUS_URL="https://${receiver_address}:${prometheus_port}/api/v1/metrics/write"
 export HA_ALLOY_JOURNAL_PATH="${journal_path}"
 export HA_ALLOY_JOURNAL_MAX_PRIORITY="${journal_max_priority}"
 export HA_ALLOY_SCRAPE_INTERVAL="${scrape_interval}"
@@ -241,13 +241,13 @@ if [[ ${HA_ALLOY_MODE:-run} == check ]]; then
     exit 0
 fi
 
-# Report whether Rufus is reachable, to make network problems (such as the
+# Report whether the receiver is reachable, to make network problems (such as the
 # Tailscale app's userspace networking) obvious. Alloy retries on its own.
 for port in "${loki_port}" $([[ ${metrics_enabled} == true ]] && echo "${prometheus_port}"); do
-    if timeout 5 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "${rufus_address}" "${port}" 2>/dev/null; then
-        log "Rufus is reachable at ${rufus_address}:${port}."
+    if timeout 5 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "${receiver_address}" "${port}" 2>/dev/null; then
+        log "Receiver is reachable at ${receiver_address}:${port}."
     else
-        log "WARNING: cannot connect to ${rufus_address}:${port}. Check rufus_address and the network path (see the Tailscale section of the documentation)."
+        log "WARNING: cannot connect to ${receiver_address}:${port}. Check receiver_address and the network path (see the Tailscale section of the documentation)."
     fi
 done
 

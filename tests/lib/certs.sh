@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Throwaway test certificates, shaped like Rufus's private CA:
+# Throwaway test certificates:
 #   ca.crt/ca.key                          test CA
-#   server.crt/server.key                  Rufus receiver, DNS:monitoring.rufus.internal
+#   server.crt/server.key                  test receiver, DNS:monitoring.example.net
 #   client.crt/client.key                  app client, CN=<cn>, extendedKeyUsage=clientAuth
 #   other-ca.crt, other-client.crt/.key    signed by an unrelated CA
 #   server-only.crt/.key                   signed by the test CA, serverAuth only
@@ -30,8 +30,8 @@ make_certs() {
         }
         new_ca ca "ha-alloy test CA"
         new_ca other-ca "unrelated test CA"
-        sign server ca "/CN=monitoring.rufus.internal" \
-            "subjectAltName=DNS:monitoring.rufus.internal" "extendedKeyUsage=serverAuth" "keyUsage=critical,digitalSignature"
+        sign server ca "/CN=monitoring.example.net" \
+            "subjectAltName=DNS:monitoring.example.net" "extendedKeyUsage=serverAuth" "keyUsage=critical,digitalSignature"
         sign client ca "/CN=${cn}" "extendedKeyUsage=clientAuth" "keyUsage=critical,digitalSignature"
         sign other-client other-ca "/CN=${cn}" "extendedKeyUsage=clientAuth" "keyUsage=critical,digitalSignature"
         sign server-only ca "/CN=${cn}" "extendedKeyUsage=serverAuth" "keyUsage=critical,digitalSignature"

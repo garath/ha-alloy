@@ -22,7 +22,7 @@ profile ha_alloy flags=(attach_disconnected,mediate_deleted) {
   # Docker's init forwards stop signals to Alloy.
   signal (send, receive),
 
-  # Start-up reachability check of Rufus.
+  # Start-up reachability check of the receiver.
   network inet stream,
   network inet6 stream,
   network inet dgram,
