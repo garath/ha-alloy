@@ -71,7 +71,9 @@ When an Alloy update merges, the Release workflow
 (`.github/workflows/release.yml`) builds and pushes the multi-arch image to
 `ghcr.io/garath/ha-alloy:<version>` first, then raises `version` in
 `ha_alloy/config.yaml` by the size of the Alloy update and adds a changelog
-entry. For other changes, bump `version` and the changelog in the same commit;
+entry. The app is versioned 0.x for now, so a major Alloy update raises the
+minor version; run the workflow by hand with `bump: major` to release 1.0.0.
+For other changes, bump `version` and the changelog in the same commit;
 the workflow publishes any version whose image does not exist yet, and never
 overwrites a published tag.
 

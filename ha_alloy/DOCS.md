@@ -238,7 +238,8 @@ The app version follows Grafana Alloy releases:
 2. After you merge it, the Release workflow builds the image for aarch64 and
    amd64, publishes it to `ghcr.io/garath/ha-alloy`, and only then raises the
    app version by the size of the Alloy update (major, minor or patch) and
-   adds a changelog entry.
+   adds a changelog entry. While the app is below 1.0.0, a major Alloy update
+   raises the minor version.
 3. Home Assistant offers the update; with **Auto update** on, it installs it.
 
 Each image build also installs the latest Ubuntu security updates for the

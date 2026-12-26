@@ -5,8 +5,10 @@
 #
 # auto (push to main): if the Grafana Alloy version in ha_alloy/Dockerfile
 # changed since <previous commit> and the app version did not, bump the app
-# version by the same size as the Alloy update (major, minor or patch).
-# none/patch/minor/major (manual run): bump by that much, or not at all.
+# version by the same size as the Alloy update (major, minor or patch). While
+# the app version is 0.x, a major Alloy update is a minor app update.
+# none/patch/minor/major (manual run): bump by that much, or not at all; a
+# manual "major" bump from 0.x releases 1.0.0.
 #
 # Prints GitHub Actions outputs: version, current, alloy, commit (true when
 # config.yaml must be bumped to the new version after publishing).
@@ -51,6 +53,13 @@ none | patch | minor | major) kind=${bump} ;;
 esac
 
 IFS=. read -r major minor patch <<<"${current}"
+# Before 1.0.0, semver puts breaking changes in the minor version, so a major
+# Alloy update raises the app's minor version. Only a manual "major" bump
+# leaves 0.x.
+if [[ ${major} == 0 && ${kind} == major && ${reason} == alloy ]]; then
+    kind=minor
+    echo "App version ${current} is below 1.0.0: minor app update instead." >&2
+fi
 case ${kind} in
 major) version="$((major + 1)).0.0" ;;
 minor) version="${major}.$((minor + 1)).0" ;;
